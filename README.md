@@ -1,101 +1,83 @@
-# Bitcoin Stamp NFT Chainhooks Monitoring Server
+# Bitcoin Stamp Chainhook Server
 
-Real-time event monitoring for a Bitcoin Stamp NFT contract using Hiro Chainhooks (testnet/mainnet).
+Node/Express service that registers Chainhooks for a Bitcoin Stamp NFT contract (Stacks) and exposes REST endpoints for stats, recent activity, and raw transaction lookups. Supports Hiro-hosted Chainhooks or a local Chainhook node and secures incoming webhooks with a shared token.
 
 ## Features
+- Auto-registers predicates for mint (paid/free/owner), transfer, and burn calls on the configured contract.
+- Accepts Chainhook webhooks, validates auth, and keeps in-memory stats plus recent activity.
+- REST API for health, stats, paginated mints/transfers, recent activity feed, user summary, and tx lookup via Hiro Stacks API.
+- Works with Hiro Chainhooks API (`CHAINHOOK_PROVIDER=hiro`) or a locally running Chainhook node (`CHAINHOOK_PROVIDER=local`).
+- Cloudflared tunnel script to expose local dev servers.
 
-- Real-time event monitoring for mints, transfers, and burns
-- Separate mint types (paid, free, owner)
-- REST API for stats and historical events
-- Webhook endpoints secured with a shared token
-- Optional “data fetch” helper via Hiro Stacks API
+## Requirements
+- Node.js 18+
+- npm
+- Optional: `cloudflared` binary on PATH (for `npm run tunnel`)
 
-## Prerequisites
+## Setup
+1) Install dependencies:
+```bash
+npm install
+```
 
-- Node.js v18+
-- Either:
-  - **Option A (recommended):** Hiro Chainhooks API access (`HIRO_API_KEY`)
-  - **Option B:** a local Chainhook node running (HTTP API)
-
-## Quickstart (Option A: Hiro testnet)
-
-1. Create `.env` from the example:
-
+2) Create your env file:
 ```bash
 cp .env.example .env
 ```
+Then edit `.env` with your contract info, network, and webhook token.
 
-2. Edit `stacks-backend/.env`:
+### Key environment variables
+- `PORT` – HTTP port (default `3000`).
+- `CONTRACT_ADDRESS` / `CONTRACT_NAME` – Target contract to watch.
+- `STACKS_NETWORK` – `testnet` or `mainnet`.
+- `CHAINHOOK_PROVIDER` – `hiro` (hosted) or `local`.
+- `HIRO_API_KEY` – Required when using `CHAINHOOK_PROVIDER=hiro`.
+- `CHAINHOOK_NODE_URL` – Local Chainhook node URL when `CHAINHOOK_PROVIDER=local`.
+- `EXTERNAL_URL` – Public URL where Hiro/local Chainhook can reach your webhook (use cloudflared/ngrok during dev).
+- `CHAINHOOK_AUTH_TOKEN` – Shared secret for webhook auth (header `Authorization: Bearer <token>` or `?token=` fallback for Hiro).
+- Optional: `CHAINHOOKS_BASE_URL`, `STACKS_API_BASE_URL` to override defaults.
 
-```env
-STACKS_NETWORK=testnet
-CHAINHOOK_PROVIDER=hiro
-HIRO_API_KEY=your-hiro-api-key-here
+## Running
+- Dev (ts-node-dev, auto-reload): `npm run dev`
+- Build: `npm run build`
+- Prod (after build): `npm start`
+- Expose local server via cloudflared: `npm run tunnel` (sets up a `https://...trycloudflare.com` URL—copy into `EXTERNAL_URL`)
 
-# Must be publicly reachable by Hiro for webhook delivery (use ngrok/cloudflared)
-EXTERNAL_URL=https://your-public-url
+On startup the server will register/update predicates/chainhooks for the configured contract and network.
 
-CHAINHOOK_AUTH_TOKEN=your-secret-token-here
+## Choosing a Chainhook provider
+- `CHAINHOOK_PROVIDER=hiro` (recommended): Registers via Hiro Chainhooks API. Requires `HIRO_API_KEY` and a publicly reachable `EXTERNAL_URL`.
+- `CHAINHOOK_PROVIDER=local`: Registers predicates against your own Chainhook node at `CHAINHOOK_NODE_URL` (localhost URLs are fine).
 
-CONTRACT_ADDRESS=ST1...
-CONTRACT_NAME=bitcoin-stamp-nft
-```
-
-3. Run:
-
-```bash
-npm run dev
-```
-
-### Cloudflared tunnel (for `EXTERNAL_URL`)
-
-Hiro needs to reach your webhook URL, so you’ll typically run a tunnel during local development:
-
-```bash
-npm run tunnel
-```
-
-Then set `EXTERNAL_URL` in `stacks-backend/.env` to the `https://...trycloudflare.com` URL printed by cloudflared.
-
-## Option B (Local Chainhook node)
-
-Set:
-
-```env
-STACKS_NETWORK=testnet
-CHAINHOOK_PROVIDER=local
-CHAINHOOK_NODE_URL=http://localhost:20456
-EXTERNAL_URL=http://localhost:3000
-CHAINHOOK_AUTH_TOKEN=your-secret-token-here
-```
-
-## API Endpoints
-
-- `GET /health`
-- `GET /api/stats`
+## REST API
+- `GET /health` – Basic heartbeat.
+- `GET /api/stats` – Totals (mints, transfers, burns, active users).
 - `GET /api/mints?limit=50&offset=0`
 - `GET /api/transfers?limit=50&offset=0`
-- `GET /api/activity/recent?limit=20`
-- `GET /api/user/:address`
+- `GET /api/activity/recent?limit=20` – Mixed feed of recent mints/transfers/burns.
+- `GET /api/user/:address` – Activity summary for an address.
+- `GET /api/stacks/tx/:txid` – Proxy to Hiro Stacks API (network-aware).
 
-### Fetch Tx (Hiro Stacks API)
+All data is stored in memory; restart clears history.
 
-- `GET /api/stacks/tx/:txid`
-
-This fetches transaction JSON from Hiro Stacks API:
-- Testnet: `https://api.testnet.hiro.so`
-- Mainnet: `https://api.mainnet.hiro.so`
-
-Controlled by `STACKS_NETWORK` or overridden via `STACKS_API_BASE_URL`.
-
-## Webhook Endpoints
-
+## Webhook endpoints
 - `POST /webhooks/paid-mint`
 - `POST /webhooks/free-mint`
 - `POST /webhooks/owner-mint`
-- `POST /webhooks/transfer`
+- `POST /webhooks/transfer` (alias: `/webhooks/transfers`)
 - `POST /webhooks/burn`
 
-Auth:
-- Local predicates can send `Authorization: Bearer <CHAINHOOK_AUTH_TOKEN>`.
-- Hiro Chainhooks `http_post` action only supports a URL (no custom headers), so this server also accepts `?token=<CHAINHOOK_AUTH_TOKEN>` (used automatically when `CHAINHOOK_PROVIDER=hiro`).
+Auth: send `Authorization: Bearer <CHAINHOOK_AUTH_TOKEN>`. For Hiro-hosted chainhooks (no custom headers), the token can be passed as `?token=<CHAINHOOK_AUTH_TOKEN>` and is appended automatically when `CHAINHOOK_PROVIDER=hiro`.
+
+## Scripts
+- `npm run dev` – Start dev server with reload.
+- `npm run build` – TypeScript build to `dist/`.
+- `npm start` – Run built server.
+- `npm run tunnel` – Start a cloudflared tunnel to `http://localhost:3000`.
+- `npm run lint` – ESLint.
+- `npm test` – Jest (no tests provided yet).
+
+## Notes
+- `server.ts` only re-exports `src/index.ts`; use `npm run dev`/`npm run build`.
+- Logs warn if required env vars are missing. Check startup output to verify registration succeeded.
+- When using Hiro, ensure `EXTERNAL_URL` is not localhost so webhooks can be delivered.
