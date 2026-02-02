@@ -83,6 +83,7 @@ async function getPredicateStatus(
   }
 }
 
+// Deletes a predicate by UUID
 async function deletePredicate(
   chainhookNodeUrl: string,
   chain: "stacks" | "bitcoin",
@@ -94,6 +95,7 @@ async function deletePredicate(
   );
 }
 
+// Builds a Predicate for a contract call event
 function buildContractCallPredicate(options: {
   uuid: string;
   name: string;
